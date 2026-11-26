@@ -37,4 +37,4 @@ Mit Rabattcode führt der Tür-Button über `/discount/CODE` zum Ziel-Link (leer
 
 ## Regeln
 
-Aufbau und Prüfliste für Universal Sections: [docs/UNIVERSAL-SECTIONS-REGELWERK.md](docs/UNIVERSAL-SECTIONS-REGELWERK.md)
+Gebaut nach dem We-Do-Universal-Sections-Regelwerk (intern, Skill shopify-developer).

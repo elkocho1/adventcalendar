@@ -1,5 +1,6 @@
 {%- comment -%}
-  wd-advent-calendar · Universal Section (see UNIVERSAL-SECTIONS-REGELWERK.md)
+  wd-advent-calendar · Universal Section
+  Gebaut nach dem We-Do-Universal-Sections-Regelwerk (intern, Skill shopify-developer)
   Floating trigger + native <dialog> with 24 doors. Door state ("today") is decided in JS with the
   shop's UTC offset (data-shop-offset, fallback Europe/Berlin), because Liquid `now` may come from
   the page cache. JS re-checks on open, at midnight (shop time), on visibilitychange and pageshow.
