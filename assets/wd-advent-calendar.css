@@ -1,0 +1,986 @@
+/* wd-advent-calendar · Universal Section (see UNIVERSAL-SECTIONS-REGELWERK.md)
+   px only, layout via container queries on the dialog (750 / 990), no theme classes.
+   All colours come from --wd-adv-* variables that the section sets on the root (no fixed colours here). */
+
+.wd-advent-calendar {
+  --wd-adv-on-dark: var(--wd-adv-light);
+  --wd-adv-on-light: var(--wd-adv-bg);
+  --wd-adv-muted-dark: color-mix(in srgb, var(--wd-adv-on-light) 70%, var(--wd-adv-light));
+  --wd-adv-glow: color-mix(in srgb, var(--wd-adv-highlight) 45%, transparent);
+  --wd-adv-font-title: var(--wd-adv-font-heading, var(--font-heading-family, var(--font-heading--family)));
+  --wd-adv-weight-title: var(--wd-adv-font-heading-weight, 700);
+  display: block;
+}
+
+.wd-advent-calendar--body-custom {
+  font-family: var(--wd-adv-font-body);
+  font-weight: var(--wd-adv-font-body-weight, 400);
+  font-style: var(--wd-adv-font-body-style, normal);
+}
+
+.wd-advent-calendar *,
+.wd-advent-calendar *::before,
+.wd-advent-calendar *::after {
+  box-sizing: border-box;
+}
+
+/* Resets use :where() so they stay at 0,1,0 and the component rules below win by order. */
+.wd-advent-calendar :where(h2, h3, p, ol, li) {
+  margin: 0;
+  padding: 0;
+}
+
+.wd-advent-calendar :where(h2, h3) {
+  color: inherit;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.wd-advent-calendar :where(button) {
+  appearance: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: inherit;
+  text-transform: none;
+  min-width: 0;
+  min-height: 0;
+  cursor: pointer;
+}
+
+.wd-advent-calendar :where(a) {
+  color: inherit;
+}
+
+.wd-advent-calendar :where(svg) {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.wd-advent-calendar :focus-visible {
+  outline: 3px solid var(--wd-adv-highlight);
+  outline-offset: 2px;
+}
+
+/* Editor-only hints (rendered only in the theme editor) */
+.wd-advent-calendar__editor-note {
+  max-width: 1200px;
+  margin: 8px auto;
+  padding: 10px 16px;
+  border: 1px dashed currentColor;
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.wd-advent-calendar__editor-note--inactive {
+  display: none;
+}
+
+.wd-advent-calendar[data-inactive] .wd-advent-calendar__editor-note--inactive {
+  display: block;
+}
+
+.wd-advent-calendar__sprite {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+/* Section wrapper (zero height): lifted to the dock's level. Some themes give the section group a
+   z-index (e.g. footer group z-index: 1 on Dawn's grid body), which forms a stacking context and
+   traps the fixed trigger below sticky page content. */
+.shopify-section.wd-advent-calendar-section {
+  position: relative;
+  z-index: 90;
+}
+
+/* Trigger: a fixed, full-width, zero-height dock is the container for the 750 px threshold
+   (bottom offset mobile/desktop); the button sits inside it. */
+.wd-advent-calendar__trigger-dock {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 90;
+  height: 0;
+  pointer-events: none;
+  container: wd-advent-calendar-dock / inline-size;
+}
+
+.wd-advent-calendar__trigger {
+  position: absolute;
+  bottom: var(--wd-adv-trigger-bottom, 16px);
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100vw - 32px);
+  min-height: 52px;
+  padding: 6px 20px 6px 6px;
+  border: 2px solid var(--wd-adv-highlight);
+  border-radius: var(--wd-adv-radius-button);
+  background: var(--wd-adv-button);
+  color: var(--wd-adv-on-button);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.25), 0 0 22px var(--wd-adv-glow);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.wd-advent-calendar__trigger--left {
+  left: 16px;
+}
+
+.wd-advent-calendar__trigger--right {
+  right: 16px;
+}
+
+@container wd-advent-calendar-dock (min-width: 750px) {
+  .wd-advent-calendar__trigger {
+    bottom: var(--wd-adv-trigger-bottom-desktop, 16px);
+  }
+}
+
+.wd-advent-calendar__trigger-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--wd-adv-bg);
+  color: var(--wd-adv-highlight);
+}
+
+.wd-advent-calendar__trigger-icon svg {
+  width: 20px;
+  height: 20px;
+}
+
+.wd-advent-calendar__trigger-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wd-advent-calendar__trigger:focus-visible {
+  outline-color: var(--wd-adv-highlight);
+  outline-offset: 4px;
+}
+
+/* Dialog: covers the viewport (transparent), the panel sits inside.
+   The dialog is the container for the 750 / 990 thresholds. */
+.wd-advent-calendar__dialog {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--wd-adv-on-dark);
+  overflow: hidden;
+  container: wd-advent-calendar / inline-size;
+}
+
+.wd-advent-calendar__dialog::backdrop {
+  background: rgb(0 0 0 / 0.55);
+}
+
+.wd-advent-calendar__panel {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  height: 95%;
+  overflow: hidden;
+  border-radius: 20px 20px 0 0;
+  background-color: var(--wd-adv-bg);
+  color: var(--wd-adv-on-dark);
+  box-shadow: 0 -8px 32px rgb(0 0 0 / 0.25);
+}
+
+/* Snow flurry: two offset dot grids in the text-on-dark colour */
+.wd-advent-calendar--deco .wd-advent-calendar__panel {
+  background-image:
+    radial-gradient(circle, color-mix(in srgb, var(--wd-adv-on-dark) 10%, transparent) 1.2px, transparent 1.8px),
+    radial-gradient(circle, color-mix(in srgb, var(--wd-adv-on-dark) 6%, transparent) 1px, transparent 1.6px);
+  background-size: 46px 46px, 73px 73px;
+  background-position: 0 0, 23px 31px;
+}
+
+/* Own clipping layer, so the cut-off flakes do not widen the panel's scroll area. */
+.wd-advent-calendar__deco {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.wd-advent-calendar__flake {
+  position: absolute;
+  color: var(--wd-adv-on-dark);
+  opacity: 0.07;
+  stroke-width: 0.6;
+}
+
+.wd-advent-calendar__flake--top {
+  top: -40px;
+  right: -30px;
+  width: 220px;
+  height: 220px;
+}
+
+.wd-advent-calendar__flake--bottom {
+  bottom: -50px;
+  left: -40px;
+  width: 180px;
+  height: 180px;
+}
+
+.wd-advent-calendar__header,
+.wd-advent-calendar__body {
+  position: relative;
+  z-index: 1;
+}
+
+.wd-advent-calendar__dialog[open] .wd-advent-calendar__panel {
+  animation: wd-advent-calendar-in 220ms ease-out;
+}
+
+@keyframes wd-advent-calendar-in {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Header: mobile = title + close, countdown, "next door" line */
+.wd-advent-calendar__header {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'title close'
+    'countdown countdown'
+    'next next';
+  align-items: center;
+  column-gap: 16px;
+  padding: 20px 20px 4px;
+}
+
+.wd-advent-calendar__title {
+  grid-area: title;
+  font-family: var(--wd-adv-font-title);
+  font-style: var(--wd-adv-font-heading-style, normal);
+  font-size: 28px;
+  font-weight: var(--wd-adv-weight-title);
+  line-height: 1.15;
+  color: var(--wd-adv-on-dark);
+}
+
+.wd-advent-calendar__next {
+  grid-area: next;
+  margin-top: 12px;
+  color: var(--wd-adv-muted);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.wd-advent-calendar__back {
+  grid-area: title;
+  display: none;
+  align-items: center;
+  gap: 8px;
+  justify-self: start;
+  min-height: 44px;
+  color: var(--wd-adv-on-dark);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.wd-advent-calendar__back svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 2.4;
+}
+
+.wd-advent-calendar__close {
+  grid-area: close;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid color-mix(in srgb, var(--wd-adv-on-dark) 18%, transparent);
+  border-radius: 50%;
+  background: var(--wd-adv-surface);
+  color: var(--wd-adv-on-dark);
+}
+
+.wd-advent-calendar__close svg {
+  width: 20px;
+  height: 20px;
+  stroke-width: 2;
+}
+
+/* Countdown */
+.wd-advent-calendar__countdown {
+  grid-area: countdown;
+  margin-top: 16px;
+}
+
+.wd-advent-calendar__countdown-boxes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.wd-advent-calendar__countdown-box {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 50px;
+  padding: 5px 8px 4px;
+  border-radius: 8px;
+  background: var(--wd-adv-surface);
+}
+
+.wd-advent-calendar__countdown-value {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: var(--wd-adv-on-dark);
+}
+
+.wd-advent-calendar__countdown-unit {
+  color: var(--wd-adv-muted);
+  font-size: 11px;
+  line-height: 1.3;
+}
+
+.wd-advent-calendar__countdown-sep {
+  color: var(--wd-adv-muted);
+  font-weight: 700;
+}
+
+.wd-advent-calendar__countdown-until {
+  margin-left: 6px;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.wd-advent-calendar__countdown-done {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+/* Body: grid view and detail view */
+.wd-advent-calendar__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.wd-advent-calendar__grid-area,
+.wd-advent-calendar__detail {
+  padding: 16px 20px 24px;
+}
+
+.wd-advent-calendar__panel[data-view='grid'] .wd-advent-calendar__detail,
+.wd-advent-calendar__panel[data-view='detail'] .wd-advent-calendar__grid-area {
+  display: none;
+}
+
+/* Detail view below 990 px: header only shows "back" and close */
+.wd-advent-calendar__panel[data-view='detail'] .wd-advent-calendar__back {
+  display: inline-flex;
+}
+
+.wd-advent-calendar__panel[data-view='detail'] :is(.wd-advent-calendar__title, .wd-advent-calendar__next, .wd-advent-calendar__countdown) {
+  display: none;
+}
+
+.wd-advent-calendar__intro {
+  margin-bottom: 16px;
+  color: var(--wd-adv-muted);
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.wd-advent-calendar__intro > * + * {
+  margin-top: 8px;
+}
+
+/* Bento grid. Spans are tied to the door number (data-cell), not to the order. */
+.wd-advent-calendar__grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-rows: 68px;
+  grid-auto-flow: row dense;
+  gap: 8px;
+  list-style: none;
+}
+
+.wd-advent-calendar__cell {
+  display: block;
+  min-width: 0;
+}
+
+.wd-advent-calendar__cell:is([data-cell='2'], [data-cell='21']) {
+  grid-column: span 2;
+}
+
+.wd-advent-calendar__cell:is([data-cell='8'], [data-cell='16']) {
+  grid-row: span 2;
+}
+
+/* Door */
+.wd-advent-calendar__door {
+  --wd-adv-door-bg: var(--wd-adv-light);
+  --wd-adv-door-fg: var(--wd-adv-on-light);
+  --wd-adv-door-pattern: none;
+  --wd-adv-door-pattern-size: auto;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas:
+    'number icon'
+    'info info';
+  column-gap: 4px;
+  width: 100%;
+  height: 100%;
+  min-height: 44px;
+  padding: 7px 8px 7px 9px;
+  border-radius: var(--wd-adv-radius-door);
+  background-color: var(--wd-adv-door-bg);
+  background-image: var(--wd-adv-door-pattern);
+  background-size: var(--wd-adv-door-pattern-size);
+  color: var(--wd-adv-door-fg);
+  text-align: left;
+  transition: transform 160ms ease;
+}
+
+.wd-advent-calendar__door-number {
+  grid-area: number;
+  align-self: start;
+  font-family: var(--wd-adv-font-title);
+  font-style: var(--wd-adv-font-heading-style, normal);
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.wd-advent-calendar__cell:is([data-cell='2'], [data-cell='21']) .wd-advent-calendar__door-number {
+  font-size: 34px;
+}
+
+.wd-advent-calendar__cell:is([data-cell='8'], [data-cell='16']) .wd-advent-calendar__door-number {
+  font-size: 42px;
+}
+
+.wd-advent-calendar__door-icon {
+  grid-area: icon;
+  display: none;
+  width: 20px;
+  height: 20px;
+}
+
+.wd-advent-calendar__door-info {
+  grid-area: info;
+  align-self: end;
+  display: none;
+  overflow: hidden;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.2;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+}
+
+.wd-advent-calendar__door[data-state='open'] [data-for='open'],
+.wd-advent-calendar__door[data-state='today'] [data-for='today'],
+.wd-advent-calendar__door[data-state='locked'] [data-for='locked'] {
+  display: -webkit-box;
+}
+
+.wd-advent-calendar__door:is([data-state='locked'], [data-state='today']) [data-for='motif'],
+.wd-advent-calendar__door[data-state='open'] [data-for='check'] {
+  display: block;
+}
+
+/* Locked doors: colour from the tone, pattern on top (only with "Muster auf Türen") */
+.wd-advent-calendar__door--accent {
+  --wd-adv-door-bg: var(--wd-adv-accent);
+  --wd-adv-door-fg: var(--wd-adv-on-accent);
+}
+
+.wd-advent-calendar__door--door-2 {
+  --wd-adv-door-bg: var(--wd-adv-door-2);
+  --wd-adv-door-fg: var(--wd-adv-on-door-2);
+}
+
+.wd-advent-calendar__door--door-3 {
+  --wd-adv-door-bg: var(--wd-adv-door-3);
+  --wd-adv-door-fg: var(--wd-adv-on-door-3);
+}
+
+.wd-advent-calendar__door--dark {
+  --wd-adv-door-bg: var(--wd-adv-surface);
+  --wd-adv-door-fg: var(--wd-adv-on-dark);
+}
+
+.wd-advent-calendar__door--light {
+  --wd-adv-door-bg: var(--wd-adv-light);
+  --wd-adv-door-fg: var(--wd-adv-on-light);
+}
+
+.wd-advent-calendar--patterns :is(.wd-advent-calendar__door--accent, .wd-advent-calendar__door--light) {
+  --wd-adv-door-pattern: radial-gradient(circle, rgb(0 0 0 / 0.15) 1.2px, transparent 1.7px);
+  --wd-adv-door-pattern-size: 10px 10px;
+}
+
+.wd-advent-calendar--patterns .wd-advent-calendar__door--dark {
+  --wd-adv-door-pattern: radial-gradient(circle, color-mix(in srgb, var(--wd-adv-on-dark) 16%, transparent) 1.2px, transparent 1.7px);
+  --wd-adv-door-pattern-size: 10px 10px;
+}
+
+.wd-advent-calendar--patterns .wd-advent-calendar__door--door-2,
+.wd-advent-calendar--patterns .wd-advent-calendar__media--placeholder {
+  --wd-adv-door-pattern:
+    linear-gradient(135deg, transparent 17%, rgb(0 0 0 / 0.1) 17% 25%, transparent 25%),
+    linear-gradient(225deg, transparent 17%, rgb(0 0 0 / 0.1) 17% 25%, transparent 25%);
+  --wd-adv-door-pattern-size: 18px 18px;
+}
+
+.wd-advent-calendar--patterns .wd-advent-calendar__door--door-3 {
+  --wd-adv-door-pattern: repeating-linear-gradient(135deg, rgb(255 255 255 / 0.45) 0 7px, transparent 7px 16px);
+  --wd-adv-door-pattern-size: auto;
+}
+
+/* Today: accent with dots, gold border and glow */
+.wd-advent-calendar .wd-advent-calendar__door[data-state='today'] {
+  --wd-adv-door-bg: var(--wd-adv-accent);
+  --wd-adv-door-fg: var(--wd-adv-on-accent);
+  border: 3px solid var(--wd-adv-highlight);
+  padding: 4px 5px 4px 6px;
+  box-shadow: 0 0 22px var(--wd-adv-glow);
+}
+
+.wd-advent-calendar--patterns .wd-advent-calendar__door[data-state='today'] {
+  --wd-adv-door-pattern: radial-gradient(circle, rgb(0 0 0 / 0.15) 1.2px, transparent 1.7px);
+  --wd-adv-door-pattern-size: 10px 10px;
+}
+
+/* Opened: cream without pattern, dashed border, check icon */
+.wd-advent-calendar .wd-advent-calendar__door[data-state='open'] {
+  --wd-adv-door-bg: var(--wd-adv-light);
+  --wd-adv-door-fg: var(--wd-adv-on-light);
+  --wd-adv-door-pattern: none;
+  border: 2px dashed var(--wd-adv-border);
+  padding: 5px 6px 5px 7px;
+}
+
+/* Selected door: ring in the text-on-dark colour (gap in the popup background) */
+.wd-advent-calendar__door[aria-current='true'] {
+  box-shadow: 0 0 0 2px var(--wd-adv-bg), 0 0 0 5px var(--wd-adv-on-dark);
+}
+
+.wd-advent-calendar .wd-advent-calendar__door[data-state='today'][aria-current='true'] {
+  box-shadow: 0 0 0 2px var(--wd-adv-bg), 0 0 0 5px var(--wd-adv-on-dark), 0 0 22px var(--wd-adv-glow);
+}
+
+.wd-advent-calendar__door:focus-visible {
+  outline: 3px solid var(--wd-adv-highlight);
+  outline-offset: 2px;
+}
+
+.wd-advent-calendar__note {
+  margin-top: 16px;
+  color: var(--wd-adv-muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.wd-advent-calendar__note a,
+.wd-advent-calendar__hint a {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Text links: Horizon recolours links in <p> on hover with specificity 0,3,2, hence four classes here. */
+.wd-advent-calendar .wd-advent-calendar__panel :is(.wd-advent-calendar__intro, .wd-advent-calendar__note) a:is(:link, :visited, :hover, :focus) {
+  color: var(--wd-adv-on-dark);
+}
+
+.wd-advent-calendar .wd-advent-calendar__panel :is(.wd-advent-calendar__hint, .wd-advent-calendar__text) a:is(:link, :visited, :hover, :focus) {
+  color: var(--wd-adv-on-light);
+}
+
+/* Detail card */
+.wd-advent-calendar__door-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 18px;
+  background: var(--wd-adv-light);
+  color: var(--wd-adv-on-light);
+}
+
+.wd-advent-calendar__door-detail :focus-visible {
+  outline-color: var(--wd-adv-on-light);
+}
+
+.wd-advent-calendar__media {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  border-radius: 12px;
+  background-color: var(--wd-adv-door-2);
+}
+
+.wd-advent-calendar__media--placeholder {
+  background-image: var(--wd-adv-door-pattern, none);
+  background-size: var(--wd-adv-door-pattern-size, auto);
+}
+
+.wd-advent-calendar__image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.wd-advent-calendar__badge {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: var(--wd-adv-bg);
+  color: var(--wd-adv-on-dark);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.wd-advent-calendar__meta {
+  margin-top: 4px;
+  color: var(--wd-adv-label);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.wd-advent-calendar__door-title {
+  font-family: var(--wd-adv-font-title);
+  font-style: var(--wd-adv-font-heading-style, normal);
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.wd-advent-calendar__text {
+  color: var(--wd-adv-muted-dark);
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.wd-advent-calendar__text > * + * {
+  margin-top: 8px;
+}
+
+.wd-advent-calendar__cta {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) 20px;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 52px;
+  padding: 12px 16px;
+  border-radius: var(--wd-adv-radius-button);
+  background: var(--wd-adv-button);
+  color: var(--wd-adv-on-button);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+  text-decoration: none;
+}
+
+.wd-advent-calendar__cta svg {
+  width: 20px;
+  height: 20px;
+}
+
+.wd-advent-calendar__cta:hover {
+  filter: brightness(1.08);
+}
+
+.wd-advent-calendar__hint {
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.wd-advent-calendar__code {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 10px 10px 14px;
+  border: 2px dashed var(--wd-adv-border);
+  border-radius: 12px;
+  background: var(--wd-adv-field);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.wd-advent-calendar__code strong {
+  margin-left: 4px;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  overflow-wrap: anywhere;
+}
+
+.wd-advent-calendar__copy {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 2px solid var(--wd-adv-on-light);
+  border-radius: 999px;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.wd-advent-calendar__locked {
+  align-items: center;
+  padding: 40px 16px;
+  text-align: center;
+}
+
+.wd-advent-calendar__locked svg {
+  width: 40px;
+  height: 40px;
+}
+
+.wd-advent-calendar__locked-text {
+  font-size: 16px;
+  line-height: 1.4;
+}
+
+.wd-advent-calendar__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Tablet: centred modal, 6-column grid; detail still replaces the grid */
+@container wd-advent-calendar (min-width: 750px) {
+  .wd-advent-calendar__panel {
+    top: 50%;
+    left: 50%;
+    right: auto;
+    bottom: auto;
+    width: calc(100% - 48px);
+    max-width: 1040px;
+    /* Fixed height: switching doors or a day change must not resize and re-centre the modal. */
+    height: min(780px, calc(100% - 48px));
+    max-height: none;
+    translate: -50% -50%;
+    border-radius: 24px;
+    box-shadow: 0 24px 64px rgb(0 0 0 / 0.3);
+  }
+
+  .wd-advent-calendar__header {
+    padding: 28px 28px 4px;
+  }
+
+  .wd-advent-calendar__grid-area,
+  .wd-advent-calendar__detail {
+    padding: 20px 28px 24px;
+  }
+
+  .wd-advent-calendar__grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-auto-rows: 86px;
+    gap: 10px;
+  }
+
+  .wd-advent-calendar__cell:is([data-cell='2'], [data-cell='21'], [data-cell='8'], [data-cell='16']) {
+    grid-column: auto;
+    grid-row: auto;
+  }
+
+  .wd-advent-calendar__cell:is([data-cell='2'], [data-cell='6'], [data-cell='21']) {
+    grid-column: span 2;
+  }
+
+  .wd-advent-calendar__cell:is([data-cell='4'], [data-cell='11'], [data-cell='16']) {
+    grid-row: span 2;
+  }
+
+  .wd-advent-calendar__door-number {
+    font-size: 28px;
+  }
+
+  .wd-advent-calendar__cell:is([data-cell='2'], [data-cell='21'], [data-cell='8'], [data-cell='16']) .wd-advent-calendar__door-number {
+    font-size: 28px;
+  }
+
+  .wd-advent-calendar__cell:is([data-cell='2'], [data-cell='6'], [data-cell='21']) .wd-advent-calendar__door-number {
+    font-size: 38px;
+  }
+
+  .wd-advent-calendar__cell:is([data-cell='4'], [data-cell='11'], [data-cell='16']) .wd-advent-calendar__door-number {
+    font-size: 48px;
+  }
+
+  .wd-advent-calendar__door {
+    padding: 9px 10px 9px 11px;
+  }
+
+  .wd-advent-calendar .wd-advent-calendar__door[data-state='today'] {
+    padding: 6px 7px 6px 8px;
+  }
+
+  .wd-advent-calendar .wd-advent-calendar__door[data-state='open'] {
+    padding: 7px 8px 7px 9px;
+  }
+
+  .wd-advent-calendar__detail .wd-advent-calendar__door-detail {
+    max-width: 560px;
+    margin-inline: auto;
+  }
+}
+
+/* Desktop: header in one row (title + next line left, countdown + close right),
+   grid and a 360 px detail card side by side */
+@container wd-advent-calendar (min-width: 990px) {
+  .wd-advent-calendar__header {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      'title countdown close'
+      'next countdown close';
+    column-gap: 20px;
+    padding: 32px 32px 8px 36px;
+  }
+
+  .wd-advent-calendar__title {
+    font-size: 40px;
+  }
+
+  .wd-advent-calendar__next {
+    margin-top: 6px;
+  }
+
+  .wd-advent-calendar__countdown {
+    margin-top: 0;
+  }
+
+  .wd-advent-calendar__panel[data-view] .wd-advent-calendar__back {
+    display: none;
+  }
+
+  .wd-advent-calendar__panel[data-view] :is(.wd-advent-calendar__title, .wd-advent-calendar__next:not([hidden]), .wd-advent-calendar__countdown:not([hidden])) {
+    display: block;
+  }
+
+  .wd-advent-calendar__body {
+    flex-direction: row;
+    overflow: hidden;
+  }
+
+  .wd-advent-calendar__panel[data-view] .wd-advent-calendar__grid-area,
+  .wd-advent-calendar__panel[data-view] .wd-advent-calendar__detail {
+    display: block;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
+  .wd-advent-calendar__panel[data-view] .wd-advent-calendar__grid-area {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 20px 20px 28px 36px;
+  }
+
+  .wd-advent-calendar__panel[data-view] .wd-advent-calendar__detail {
+    flex: none;
+    width: 392px;
+    padding: 20px 32px 28px 0;
+  }
+
+  .wd-advent-calendar__detail .wd-advent-calendar__door-detail {
+    max-width: none;
+  }
+}
+
+/* Hidden must win over the display rules above (specificity 0,2,0, no !important) */
+.wd-advent-calendar [hidden] {
+  display: none;
+}
+
+/* Motion only without reduced-motion preference */
+@media (prefers-reduced-motion: no-preference) {
+  .wd-advent-calendar__door:hover {
+    transform: translateY(-3px);
+  }
+
+  .wd-advent-calendar__door[data-state='today'],
+  .wd-advent-calendar__trigger {
+    animation: wd-advent-calendar-pulse 2.4s ease-in-out infinite;
+  }
+}
+
+@keyframes wd-advent-calendar-pulse {
+  50% {
+    filter: brightness(1.12);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wd-advent-calendar *,
+  .wd-advent-calendar *::before,
+  .wd-advent-calendar *::after {
+    animation: none !important; /* allowed exception (R14): user preference wins */
+    transition: none !important;
+  }
+}

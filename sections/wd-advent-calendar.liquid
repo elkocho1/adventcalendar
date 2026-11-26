@@ -1,0 +1,1110 @@
+{%- comment -%}
+  wd-advent-calendar · Universal Section (see UNIVERSAL-SECTIONS-REGELWERK.md)
+  Floating trigger + native <dialog> with 24 doors. Door state ("today") is decided in JS with the
+  shop's UTC offset (data-shop-offset, fallback Europe/Berlin), because Liquid `now` may come from
+  the page cache. JS re-checks on open, at midnight (shop time), on visibilitychange and pageshow.
+  Colours: 7 pickers, everything else is derived here (color_mix / color_contrast) and handed to the
+  CSS as --wd-adv-* variables on the root.
+{%- endcomment -%}
+
+{{ 'wd-advent-calendar.css' | asset_url | stylesheet_tag }}
+<script src="{{ 'wd-advent-calendar.js' | asset_url }}" defer="defer"></script>
+
+{%- liquid
+  assign s = section.settings
+  assign uid = 'wd-advent-' | append: section.id
+  assign year = s.year | default: 2026
+
+  assign root = routes.root_url
+  if root == '/'
+    assign root = ''
+  endif
+
+  comment
+    Door content is only written into the HTML from 36 h before its day on, so future
+    discount codes are not readable in the page source. The 36 h buffer covers cached pages.
+  endcomment
+  assign now_ts = 'now' | date: '%s' | plus: 0
+  assign render_limit = now_ts | plus: 129600
+
+  comment
+    "Vorschau: alle Türen offen" works in the theme editor and in the preview of an unpublished or
+    development theme, never in the live theme (role "main"; an unknown role counts as live), so a
+    forgotten switch cannot expose future codes to customers.
+  endcomment
+  assign show_all = false
+  if s.preview_all_open
+    if request.design_mode or theme.role == 'unpublished' or theme.role == 'development'
+      assign show_all = true
+    endif
+  endif
+
+  comment
+    Door n opens on first_day + (n - 1) days (default 01.12. = door n on the n-th of December).
+    Anchored at noon, so adding whole days never crosses a date boundary at a DST change.
+    Invalid input (e.g. 31.02.) falls back to 01.12., same as the JS.
+  endcomment
+  assign first_parts = s.first_day | default: '01.12.' | strip | split: '.'
+  assign first_d = first_parts[0] | plus: 0
+  assign first_m = first_parts[1] | plus: 0
+  assign first_noon_ts = 0
+  if first_d >= 1 and first_d <= 31 and first_m >= 1 and first_m <= 12
+    assign first_d_padded = first_d | prepend: '0' | slice: -2, 2
+    assign first_m_padded = first_m | prepend: '0' | slice: -2, 2
+    assign first_iso = year | append: '-' | append: first_m_padded | append: '-' | append: first_d_padded
+    assign first_noon_ts = first_iso | append: ' 12:00:00' | date: '%s' | plus: 0
+    assign first_check = first_noon_ts | date: '%Y-%m-%d'
+    if first_check != first_iso
+      assign first_noon_ts = 0
+    endif
+  endif
+  if first_noon_ts < 86400
+    assign first_noon_ts = year | append: '-12-01 12:00:00' | date: '%s' | plus: 0
+  endif
+
+  comment
+    Texts come from the block "Texte (Popup)" (limit 1), whose fields carry the same defaults (visible in
+    the editor, translatable). The values below are only the fallback for a missing block or an emptied field.
+  endcomment
+  assign texts_block = nil
+  for block in section.blocks
+    if block.type == 'texts'
+      assign texts_block = block
+      break
+    endif
+  endfor
+  assign tb = texts_block.settings
+  assign t_door = tb.text_door | default: 'Tür'
+  assign t_today = tb.text_today | default: 'Heute'
+  assign t_today_open = tb.text_today_open | default: 'Heute öffnen'
+  assign t_state_open = tb.text_state_open | default: 'geöffnet'
+  assign t_state_locked = tb.text_state_locked | default: 'gesperrt, öffnet am [datum]'
+  assign t_locked = tb.text_locked | default: 'Tür [nr] öffnet am [datum]'
+  assign t_next = tb.text_next | default: 'Tür [nr] öffnet morgen um 0:00 Uhr.'
+  assign t_days = tb.text_countdown_days | default: 'Tage'
+  assign t_hours = tb.text_countdown_hours | default: 'Std.'
+  assign t_minutes = tb.text_countdown_minutes | default: 'Min.'
+  assign t_until = tb.text_countdown_suffix | default: 'bis Heiligabend'
+  assign t_done = tb.text_countdown_done | default: 'Frohe Weihnachten'
+  assign t_rules_hint = tb.text_rules_hint | default: 'Rabatte gelten nur am jeweiligen Tag.'
+  assign t_terms = tb.text_terms | default: 'Teilnahmebedingungen'
+  assign t_back = tb.text_back | default: 'Alle Türen'
+  assign t_close = tb.text_close | default: 'Adventskalender schließen'
+  assign t_discount_hint = tb.text_discount_hint | default: 'Der Rabatt wird beim Klick automatisch im Warenkorb angewendet. Gültig am [datum] bis 23:59 Uhr.'
+  assign t_code = tb.text_code | default: 'Code:'
+  assign t_copy = tb.text_copy | default: 'Kopieren'
+  assign t_copied = tb.text_copied | default: 'Kopiert'
+  assign t_no_purchase = tb.text_no_purchase | default: 'Teilnahme ohne Kauf.'
+
+  comment
+    Colours. Text on accent, button and door colours 2/3 = background or light, whichever has more
+    contrast. Surface, muted text, border and code field are mixes.
+  endcomment
+  assign c_bg = s.color_bg | default: '#1B1A18'
+  assign c_light = s.color_light | default: '#F6EEDC'
+  assign c_accent = s.color_accent | default: '#B8312F'
+  assign c_door_2 = s.color_door_2 | default: '#A9C2AE'
+  assign c_door_3 = s.color_door_3 | default: '#E7C9A1'
+  assign c_highlight = s.color_highlight | default: '#E3B34C'
+  assign c_button = s.color_button | default: '#B8312F'
+
+  assign on_accent = c_light
+  assign k_bg = c_accent | color_contrast: c_bg
+  assign k_light = c_accent | color_contrast: c_light
+  if k_bg > k_light
+    assign on_accent = c_bg
+  endif
+
+  assign on_button = c_light
+  assign k_bg = c_button | color_contrast: c_bg
+  assign k_light = c_button | color_contrast: c_light
+  if k_bg > k_light
+    assign on_button = c_bg
+  endif
+
+  assign on_door_2 = c_light
+  assign k_bg = c_door_2 | color_contrast: c_bg
+  assign k_light = c_door_2 | color_contrast: c_light
+  if k_bg > k_light
+    assign on_door_2 = c_bg
+  endif
+
+  assign on_door_3 = c_light
+  assign k_bg = c_door_3 | color_contrast: c_bg
+  assign k_light = c_door_3 | color_contrast: c_light
+  if k_bg > k_light
+    assign on_door_3 = c_bg
+  endif
+
+  assign c_surface = c_bg | color_mix: c_light, 90
+  assign c_muted = c_light | color_mix: c_bg, 80
+  assign c_border = c_door_3 | color_mix: c_bg, 85
+  assign c_field = c_light | color_mix: '#FFFFFF', 25
+
+  comment
+    Card label in the accent colour only if it reaches 4.5:1 on the card, else text on light.
+  endcomment
+  assign c_label = c_bg
+  assign k_label = c_accent | color_contrast: c_light
+  if k_label >= 4.5
+    assign c_label = c_accent
+  endif
+
+  assign radius_button = s.radius_buttons | append: 'px'
+  if s.radius_buttons >= 30
+    assign radius_button = '999px'
+  endif
+
+  assign tones = 'accent,door-2,door-3,dark,light,door-2,accent' | split: ','
+  assign motifs = 'star,snow,bow,sock,tree,gift,bell,mitten,ball,candle,heart,moon' | split: ','
+
+  assign root_classes = 'wd-advent-calendar'
+  if s.show_patterns
+    assign root_classes = root_classes | append: ' wd-advent-calendar--patterns'
+  endif
+  if s.show_deco
+    assign root_classes = root_classes | append: ' wd-advent-calendar--deco'
+  endif
+  if s.heading_font_mode == 'custom'
+    assign root_classes = root_classes | append: ' wd-advent-calendar--heading-custom'
+  endif
+  if s.body_font_mode == 'custom'
+    assign root_classes = root_classes | append: ' wd-advent-calendar--body-custom'
+  endif
+-%}
+
+{%- if s.heading_font_mode == 'custom' or s.body_font_mode == 'custom' -%}
+  {%- style -%}
+    {%- if s.heading_font_mode == 'custom' -%}{{ s.heading_font | font_face: font_display: 'swap' }}{%- endif -%}
+    {%- if s.body_font_mode == 'custom' -%}{{ s.body_font | font_face: font_display: 'swap' }}{%- endif -%}
+  {%- endstyle -%}
+{%- endif -%}
+
+<wd-advent-calendar
+  class="{{ root_classes }}"
+  id="{{ uid }}"
+  data-section-id="{{ section.id }}"
+  data-year="{{ year }}"
+  data-first-day="{{ first_noon_ts | date: '%d.%m.' }}"
+  data-shop-offset="{{ 'now' | date: '%z' }}"
+  data-start="{{ s.start_date | escape }}"
+  data-end="{{ s.end_date | escape }}"
+  {% if s.auto_open %}
+    data-auto-open="{{ s.auto_open_delay }}"
+  {% endif %}
+  {% if request.design_mode %}
+    data-design-mode
+    data-preview-date="{{ s.preview_date | escape }}"
+  {% endif %}
+  {% if show_all %}
+    data-preview-all-open
+  {% endif %}
+  data-trigger-template="{{ s.trigger_text | escape }}"
+  data-trigger-fallback="{{ s.popup_title | escape }}"
+  data-text-door="{{ t_door | escape }}"
+  data-text-today="{{ t_today | escape }}"
+  data-text-open="{{ t_state_open | escape }}"
+  data-text-locked="{{ t_state_locked | escape }}"
+  data-text-locked-detail="{{ t_locked | escape }}"
+  data-text-next="{{ t_next | escape }}"
+  data-text-days="{{ t_days | escape }}"
+  data-text-hours="{{ t_hours | escape }}"
+  data-text-minutes="{{ t_minutes | escape }}"
+  data-text-until="{{ t_until | escape }}"
+  data-text-copy="{{ t_copy | escape }}"
+  data-text-copied="{{ t_copied | escape }}"
+  style="
+    --wd-adv-bg: {{ c_bg }}; --wd-adv-light: {{ c_light }}; --wd-adv-surface: {{ c_surface }}; --wd-adv-muted: {{ c_muted }};
+    --wd-adv-accent: {{ c_accent }}; --wd-adv-on-accent: {{ on_accent }}; --wd-adv-label: {{ c_label }};
+    --wd-adv-door-2: {{ c_door_2 }}; --wd-adv-on-door-2: {{ on_door_2 }}; --wd-adv-door-3: {{ c_door_3 }}; --wd-adv-on-door-3: {{ on_door_3 }};
+    --wd-adv-highlight: {{ c_highlight }}; --wd-adv-border: {{ c_border }}; --wd-adv-field: {{ c_field }};
+    --wd-adv-button: {{ c_button }}; --wd-adv-on-button: {{ on_button }};
+    --wd-adv-radius-door: {{ s.radius_doors }}px; --wd-adv-radius-button: {{ radius_button }};
+    --wd-adv-trigger-bottom: {{ s.trigger_offset_mobile }}px; --wd-adv-trigger-bottom-desktop: {{ s.trigger_offset_desktop }}px;
+    {%- if s.heading_font_mode == 'custom' %} --wd-adv-font-heading: {{ s.heading_font.family }}, {{ s.heading_font.fallback_families }}; --wd-adv-font-heading-weight: {{ s.heading_font.weight }}; --wd-adv-font-heading-style: {{ s.heading_font.style }};{% endif -%}
+    {%- if s.body_font_mode == 'custom' %} --wd-adv-font-body: {{ s.body_font.family }}, {{ s.body_font.fallback_families }}; --wd-adv-font-body-weight: {{ s.body_font.weight }}; --wd-adv-font-body-style: {{ s.body_font.style }};{% endif -%}
+  "
+>
+  {%- if request.design_mode -%}
+    <p class="wd-advent-calendar__editor-note wd-advent-calendar__editor-note--info">
+      Adventskalender (Popup): Der Button erscheint unten auf der Seite. Eine Tür in der Seitenleiste auswählen öffnet sie im Popup.
+    </p>
+    <p class="wd-advent-calendar__editor-note wd-advent-calendar__editor-note--inactive">
+      Auf dieser Seite ist bereits ein anderer Adventskalender aktiv. Diese Instanz bleibt für Besucher ausgeblendet.
+    </p>
+    {%- if texts_block -%}
+      <span class="wd-advent-calendar__editor-anchor" data-texts hidden {{ texts_block.shopify_attributes }}></span>
+    {%- endif -%}
+  {%- endif -%}
+
+  <svg class="wd-advent-calendar__sprite" aria-hidden="true" focusable="false">
+    <symbol id="{{ uid }}-m-star" viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.8l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></symbol>
+    <symbol id="{{ uid }}-m-snow" viewBox="0 0 24 24"><path d="M12 2.5v19M3.8 7.25l16.4 9.5M3.8 16.75l16.4-9.5M9.5 4.5 12 7l2.5-2.5M9.5 19.5 12 17l2.5 2.5M4.4 10.6l3.4-.9-.9-3.4M19.6 13.4l-3.4.9.9 3.4M6.9 17.1l.9-3.4-3.4-.9M17.1 6.9l-.9 3.4 3.4.9"/></symbol>
+    <symbol id="{{ uid }}-m-bow" viewBox="0 0 24 24"><path d="M12 12 4.5 7.5v9zM12 12l7.5-4.5v9zM12 12l-2.5 7.5M12 12l2.5 7.5"/></symbol>
+    <symbol id="{{ uid }}-m-sock" viewBox="0 0 24 24"><path d="M8.5 3h6v9.8l3.8 3a2.6 2.6 0 0 1-3.2 4.1l-5.3-4.1a3.2 3.2 0 0 1-1.3-2.6zM8.5 6.8h6"/></symbol>
+    <symbol id="{{ uid }}-m-tree" viewBox="0 0 24 24"><path d="M12 3 7 9.5h3l-4 6h12l-4-6h3zM12 15.5V21M9.5 21h5"/></symbol>
+    <symbol id="{{ uid }}-m-gift" viewBox="0 0 24 24"><path d="M4 8.5h16v4H4zM5.5 12.5v8h13v-8M12 8.5v12M12 8.5C10.5 5.5 7 5 7 7.25 7 8.5 9 8.5 12 8.5Zm0 0c1.5-3 5-3.5 5-1.25 0 1.25-2 1.25-5 1.25Z"/></symbol>
+    <symbol id="{{ uid }}-m-bell" viewBox="0 0 24 24"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0M12 3v2"/></symbol>
+    <symbol id="{{ uid }}-m-mitten" viewBox="0 0 24 24"><path d="M7 17.5V8a4 4 0 0 1 8 0v4.4l1.7-1.7a1.8 1.8 0 0 1 2.6 2.5L15.5 17v.5zM6.5 17.5h9.5V21H6.5z"/></symbol>
+    <symbol id="{{ uid }}-m-ball" viewBox="0 0 24 24"><circle cx="12" cy="14.5" r="6.5"/><path d="M10 6h4v2.2h-4zM12 6V3.5M5.8 12.5h12.4M5.8 16.5h12.4"/></symbol>
+    <symbol id="{{ uid }}-m-candle" viewBox="0 0 24 24"><path d="M9 10.5h6V21H9zM12 10.5V8.5M12 3.5c1.3 1.3 1.8 2.3 1.2 3.3a1.4 1.4 0 0 1-2.4 0c-.6-1 0-2 1.2-3.3z"/></symbol>
+    <symbol id="{{ uid }}-m-heart" viewBox="0 0 24 24"><path d="M12 20s-7.5-4.6-7.5-10.2A4.1 4.1 0 0 1 12 7.4a4.1 4.1 0 0 1 7.5 2.4C19.5 15.4 12 20 12 20z"/></symbol>
+    <symbol id="{{ uid }}-m-moon" viewBox="0 0 24 24"><path d="M19.5 14.6A7.8 7.8 0 0 1 9.4 4.5a7.8 7.8 0 1 0 10.1 10.1z"/></symbol>
+    <symbol id="{{ uid }}-m-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  </svg>
+
+  <div class="wd-advent-calendar__trigger-dock">
+    <button
+      type="button"
+      class="wd-advent-calendar__trigger wd-advent-calendar__trigger--{{ s.trigger_position }}"
+      aria-haspopup="dialog"
+      aria-controls="{{ uid }}-dialog"
+      data-trigger
+      hidden
+    >
+      <span class="wd-advent-calendar__trigger-icon">
+        <svg aria-hidden="true" focusable="false"><use href="#{{ uid }}-m-gift"/></svg>
+      </span>
+      <span class="wd-advent-calendar__trigger-label" data-trigger-label>{{ s.popup_title | escape }}</span>
+    </button>
+  </div>
+
+  <dialog class="wd-advent-calendar__dialog" id="{{ uid }}-dialog" aria-labelledby="{{ uid }}-title">
+    <div class="wd-advent-calendar__panel" data-panel data-view="grid">
+      {%- if s.show_deco -%}
+        <span class="wd-advent-calendar__deco" aria-hidden="true">
+          <svg class="wd-advent-calendar__flake wd-advent-calendar__flake--top" viewBox="0 0 24 24" focusable="false"><use href="#{{ uid }}-m-snow"/></svg>
+          <svg class="wd-advent-calendar__flake wd-advent-calendar__flake--bottom" viewBox="0 0 24 24" focusable="false"><use href="#{{ uid }}-m-snow"/></svg>
+        </span>
+      {%- endif -%}
+
+      <div class="wd-advent-calendar__header">
+        <button type="button" class="wd-advent-calendar__back" data-back>
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M15 5l-7 7 7 7"/></svg>
+          {{ t_back | escape }}
+        </button>
+        <h2 class="wd-advent-calendar__title" id="{{ uid }}-title">{{ s.popup_title | escape }}</h2>
+        <p class="wd-advent-calendar__next" data-next hidden></p>
+
+        {%- if s.show_countdown -%}
+          <div class="wd-advent-calendar__countdown" data-countdown hidden>
+            <p class="wd-advent-calendar__countdown-run" data-countdown-run>
+              <span class="wd-advent-calendar__sr" data-countdown-text></span>
+              <span class="wd-advent-calendar__countdown-boxes" aria-hidden="true">
+                <span class="wd-advent-calendar__countdown-box">
+                  <span class="wd-advent-calendar__countdown-value" data-countdown-days>00</span>
+                  <span class="wd-advent-calendar__countdown-unit">{{ t_days | escape }}</span>
+                </span>
+                <span class="wd-advent-calendar__countdown-sep">:</span>
+                <span class="wd-advent-calendar__countdown-box">
+                  <span class="wd-advent-calendar__countdown-value" data-countdown-hours>00</span>
+                  <span class="wd-advent-calendar__countdown-unit">{{ t_hours | escape }}</span>
+                </span>
+                <span class="wd-advent-calendar__countdown-sep">:</span>
+                <span class="wd-advent-calendar__countdown-box">
+                  <span class="wd-advent-calendar__countdown-value" data-countdown-minutes>00</span>
+                  <span class="wd-advent-calendar__countdown-unit">{{ t_minutes | escape }}</span>
+                </span>
+                <span class="wd-advent-calendar__countdown-until">{{ t_until | escape }}</span>
+              </span>
+            </p>
+            <p class="wd-advent-calendar__countdown-done" data-countdown-done hidden>{{ t_done | escape }}</p>
+          </div>
+        {%- endif -%}
+
+        <button type="button" class="wd-advent-calendar__close" aria-label="{{ t_close | escape }}" data-close>
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+
+      <div class="wd-advent-calendar__body" data-body>
+        <div class="wd-advent-calendar__grid-area">
+          {%- if s.intro != blank -%}
+            <div class="wd-advent-calendar__intro">{{ s.intro }}</div>
+          {%- endif -%}
+
+          <ol class="wd-advent-calendar__grid" role="list">
+            {%- for day in (1..24) -%}
+              {%- liquid
+                assign door_block = nil
+                for block in section.blocks
+                  if block.type == 'door' and block.settings.day == day
+                    assign door_block = block
+                    break
+                  endif
+                endfor
+
+                assign door_noon_ts = day | minus: 1 | times: 86400 | plus: first_noon_ts
+                assign date_label = door_noon_ts | date: '%d.%m.'
+                assign door_ts = door_noon_ts | minus: 43200
+
+                assign short_info = ''
+                if door_block
+                  if request.design_mode or show_all or door_ts <= render_limit
+                    assign short_info = door_block.settings.short_info | strip
+                  endif
+                endif
+
+                assign tone_index = day | times: 3 | modulo: 7
+                assign tone = tones[tone_index]
+                assign motif_index = day | minus: 1 | modulo: 12
+                assign motif = motifs[motif_index]
+                if door_block and door_block.settings.motif != blank and door_block.settings.motif != 'auto'
+                  assign motif = door_block.settings.motif
+                endif
+              -%}
+              <li class="wd-advent-calendar__cell" data-cell="{{ day }}">
+                <button
+                  type="button"
+                  class="wd-advent-calendar__door wd-advent-calendar__door--{{ tone }}"
+                  data-door
+                  data-day="{{ day }}"
+                  data-date="{{ date_label }}"
+                  data-info="{{ short_info | escape }}"
+                  data-state="locked"
+                  aria-controls="{{ uid }}-detail"
+                >
+                  <span class="wd-advent-calendar__door-number">{{ day }}</span>
+                  <svg class="wd-advent-calendar__door-icon" data-for="motif" aria-hidden="true" focusable="false"><use href="#{{ uid }}-m-{{ motif }}"/></svg>
+                  <svg class="wd-advent-calendar__door-icon" data-for="check" aria-hidden="true" focusable="false"><use href="#{{ uid }}-m-check"/></svg>
+                  <span class="wd-advent-calendar__door-info" data-for="open">{{ short_info | escape }}</span>
+                  <span class="wd-advent-calendar__door-info" data-for="today">{{ t_today_open | escape }}</span>
+                  <span class="wd-advent-calendar__door-info" data-for="locked">{{ date_label }}</span>
+                </button>
+              </li>
+            {%- endfor -%}
+          </ol>
+
+          <p class="wd-advent-calendar__note">
+            {{ t_rules_hint | escape }}
+            {%- if s.terms_link != blank %}
+              <a href="{{ s.terms_link }}">{{ t_terms | escape }}</a>
+            {%- endif -%}
+          </p>
+        </div>
+
+        <div class="wd-advent-calendar__detail" id="{{ uid }}-detail" tabindex="-1" data-detail-area>
+          {%- for day in (1..24) -%}
+            {%- liquid
+              assign door_block = nil
+              for block in section.blocks
+                if block.type == 'door' and block.settings.day == day
+                  assign door_block = block
+                  break
+                endif
+              endfor
+
+              if door_block == nil
+                continue
+              endif
+
+              assign door_noon_ts = day | minus: 1 | times: 86400 | plus: first_noon_ts
+              assign date_label = door_noon_ts | date: '%d.%m.'
+              assign door_ts = door_noon_ts | minus: 43200
+              unless request.design_mode or show_all or door_ts <= render_limit
+                continue
+              endunless
+
+              assign b = door_block.settings
+              assign code = b.code | strip
+
+              assign target = b.link
+              if target == blank and code != blank
+                assign target = routes.cart_url
+              endif
+              assign target_first = target | slice: 0, 1
+              if root != '' and target_first == '/'
+                assign root_check = root | append: '/'
+                assign target_prefix = target | slice: 0, root_check.size
+                if target_prefix != root_check
+                  assign target = root | append: target
+                endif
+              endif
+
+              assign cta_href = ''
+              if code != blank
+                comment
+                  url_encode turns spaces into "+", which means a literal plus in a path segment.
+                  A real "+" in the code is already encoded as %2B, so only spaces are affected.
+                endcomment
+                assign encoded_code = code | url_encode | replace: '+', '%20'
+                assign encoded_target = target | url_encode
+                assign cta_href = root | append: '/discount/' | append: encoded_code | append: '?redirect=' | append: encoded_target
+              elsif target != blank
+                assign cta_href = target
+              endif
+
+              assign alt_text = b.image_alt | default: b.image.alt | default: b.title
+            -%}
+            <article
+              class="wd-advent-calendar__door-detail"
+              data-detail="{{ day }}"
+              data-day="{{ day }}"
+              hidden
+              {{ door_block.shopify_attributes }}
+            >
+              <div class="wd-advent-calendar__media{% if b.image == blank %} wd-advent-calendar__media--placeholder{% endif %}">
+                {%- if b.image != blank -%}
+                  {{
+                    b.image
+                    | image_url: width: 1080
+                    | image_tag:
+                      widths: '360, 540, 720, 1080',
+                      sizes: '(min-width: 990px) 328px, 100vw',
+                      loading: 'lazy',
+                      alt: alt_text,
+                      class: 'wd-advent-calendar__image'
+                  }}
+                {%- endif -%}
+                <span class="wd-advent-calendar__badge">{{ t_door | escape }} {{ day }}</span>
+              </div>
+
+              <p class="wd-advent-calendar__meta">
+                {{- date_label -}}
+                {%- if b.type != blank %} · {{ b.type | escape }}{% endif -%}
+              </p>
+
+              {%- if b.title != blank -%}
+                <h3 class="wd-advent-calendar__door-title">{{ b.title | escape }}</h3>
+              {%- endif -%}
+
+              {%- if b.text != blank -%}
+                <div class="wd-advent-calendar__text">{{ b.text }}</div>
+              {%- endif -%}
+
+              {%- if cta_href != blank and b.button_text != blank -%}
+                <a class="wd-advent-calendar__cta" href="{{ cta_href }}">
+                  <svg aria-hidden="true" focusable="false"><use href="#{{ uid }}-m-gift"/></svg>
+                  <span>{{ b.button_text | escape }}</span>
+                </a>
+              {%- endif -%}
+
+              {%- if code != blank -%}
+                <p class="wd-advent-calendar__hint">{{ t_discount_hint | replace: '[datum]', date_label | escape }}</p>
+                <div class="wd-advent-calendar__code">
+                  <span class="wd-advent-calendar__code-text">
+                    {{- t_code | escape }} <strong>{{ code | escape }}</strong>
+                  </span>
+                  <button type="button" class="wd-advent-calendar__copy" data-copy="{{ code | escape }}">
+                    {{- t_copy | escape -}}
+                  </button>
+                </div>
+                <p class="wd-advent-calendar__sr" aria-live="polite" data-copy-status></p>
+              {%- endif -%}
+
+              {%- if b.contest -%}
+                <p class="wd-advent-calendar__hint">
+                  {{ t_no_purchase | escape }}
+                  {%- if s.terms_link != blank %}
+                    <a href="{{ s.terms_link }}">{{ t_terms | escape }}</a>
+                  {%- endif -%}
+                </p>
+              {%- endif -%}
+            </article>
+          {%- endfor -%}
+
+          <article class="wd-advent-calendar__door-detail wd-advent-calendar__locked" data-detail="locked" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <rect x="5" y="11" width="14" height="10" rx="2"/>
+              <path d="M8 11V8a4 4 0 0 1 8 0v3"/>
+            </svg>
+            <p class="wd-advent-calendar__locked-text" data-locked-text></p>
+          </article>
+
+          <article class="wd-advent-calendar__door-detail" data-detail="empty" hidden>
+            <p class="wd-advent-calendar__meta" data-empty-text></p>
+          </article>
+        </div>
+      </div>
+    </div>
+  </dialog>
+</wd-advent-calendar>
+
+{% schema %}
+{
+  "name": "WD · Adventskalender",
+  "tag": "div",
+  "class": "wd-advent-calendar-section",
+  "enabled_on": {
+    "templates": ["*"],
+    "groups": ["footer"]
+  },
+  "max_blocks": 25,
+  "settings": [
+    {
+      "type": "header",
+      "content": "Kalender"
+    },
+    {
+      "type": "number",
+      "id": "year",
+      "label": "Jahr",
+      "default": 2026,
+      "info": "Jahr von Tür 1."
+    },
+    {
+      "type": "text",
+      "id": "first_day",
+      "label": "Erster Tag (Tür 1)",
+      "default": "01.12.",
+      "info": "Format TT.MM. Tür n öffnet n − 1 Tage danach, z. B. 01.12. = Tür n am n. Dezember. Der Countdown zählt immer bis Heiligabend."
+    },
+    {
+      "type": "text",
+      "id": "start_date",
+      "label": "Startdatum",
+      "default": "01.12.",
+      "info": "Format TT.MM. Ab diesem Tag ist der Button sichtbar."
+    },
+    {
+      "type": "text",
+      "id": "end_date",
+      "label": "Enddatum",
+      "default": "26.12.",
+      "info": "Format TT.MM. Bis einschließlich diesem Tag ist der Button sichtbar."
+    },
+    {
+      "type": "header",
+      "content": "Inhalt"
+    },
+    {
+      "type": "text",
+      "id": "trigger_text",
+      "label": "Auslöser-Text",
+      "default": "Adventskalender · Tür {heute} ist offen",
+      "info": "{heute} wird durch die Nummer der heutigen Tür ersetzt. Ohne heutige Tür steht hier der Popup-Titel."
+    },
+    {
+      "type": "text",
+      "id": "popup_title",
+      "label": "Popup-Titel",
+      "default": "Adventskalender"
+    },
+    {
+      "type": "richtext",
+      "id": "intro",
+      "label": "Einleitungstext",
+      "default": "<p>Jeden Tag öffnet sich eine neue Tür – mit Rabatten, Tipps und Gewinnspielen.</p>"
+    },
+    {
+      "type": "url",
+      "id": "terms_link",
+      "label": "Link Teilnahmebedingungen"
+    },
+    {
+      "type": "checkbox",
+      "id": "show_countdown",
+      "label": "Countdown anzeigen",
+      "default": true,
+      "info": "Tage, Stunden und Minuten bis Heiligabend (24.12., 0:00 Uhr Shop-Zeit). Ab dem 24.12. steht der Text „Frohe Weihnachten“."
+    },
+    {
+      "type": "header",
+      "content": "Auslöser"
+    },
+    {
+      "type": "select",
+      "id": "trigger_position",
+      "label": "Position des Auslösers",
+      "default": "left",
+      "options": [
+        {
+          "value": "left",
+          "label": "Unten links"
+        },
+        {
+          "value": "right",
+          "label": "Unten rechts"
+        }
+      ]
+    },
+    {
+      "type": "range",
+      "id": "trigger_offset_mobile",
+      "label": "Abstand unten mobil",
+      "min": 0,
+      "max": 200,
+      "step": 4,
+      "unit": "px",
+      "default": 16,
+      "info": "Abstand des Buttons zum unteren Rand, unter 750 px Breite."
+    },
+    {
+      "type": "range",
+      "id": "trigger_offset_desktop",
+      "label": "Abstand unten Desktop",
+      "min": 0,
+      "max": 200,
+      "step": 4,
+      "unit": "px",
+      "default": 16,
+      "info": "Ab 750 px Breite."
+    },
+    {
+      "type": "checkbox",
+      "id": "auto_open",
+      "label": "Automatisch öffnen",
+      "default": false,
+      "info": "Höchstens einmal pro Tag und Browser, nie im Theme-Editor."
+    },
+    {
+      "type": "range",
+      "id": "auto_open_delay",
+      "label": "Verzögerung",
+      "min": 0,
+      "max": 30,
+      "step": 1,
+      "unit": "s",
+      "default": 5,
+      "visible_if": "{{ section.settings.auto_open }}"
+    },
+    {
+      "type": "header",
+      "content": "Typografie"
+    },
+    {
+      "type": "select",
+      "id": "heading_font_mode",
+      "label": "Schrift Überschriften",
+      "default": "theme",
+      "info": "Titel und Türnummern. Theme-Schrift = Überschriften-Schrift des Themes.",
+      "options": [
+        {
+          "value": "theme",
+          "label": "Theme-Schrift"
+        },
+        {
+          "value": "custom",
+          "label": "Eigene Schrift"
+        }
+      ]
+    },
+    {
+      "type": "font_picker",
+      "id": "heading_font",
+      "label": "Eigene Schrift Überschriften",
+      "default": "assistant_n4",
+      "visible_if": "{{ section.settings.heading_font_mode == 'custom' }}"
+    },
+    {
+      "type": "select",
+      "id": "body_font_mode",
+      "label": "Schrift Text",
+      "default": "theme",
+      "options": [
+        {
+          "value": "theme",
+          "label": "Theme-Schrift"
+        },
+        {
+          "value": "custom",
+          "label": "Eigene Schrift"
+        }
+      ]
+    },
+    {
+      "type": "font_picker",
+      "id": "body_font",
+      "label": "Eigene Schrift Text",
+      "default": "assistant_n4",
+      "visible_if": "{{ section.settings.body_font_mode == 'custom' }}"
+    },
+    {
+      "type": "header",
+      "content": "Farben"
+    },
+    {
+      "type": "color",
+      "id": "color_bg",
+      "label": "Hintergrund",
+      "default": "#1B1A18",
+      "info": "Popup-Hintergrund und Text auf hellen Flächen (Türen, Karte). Die dunkle Fläche (Countdown, Schließen, dunkle Türen) wird daraus gemischt."
+    },
+    {
+      "type": "color",
+      "id": "color_light",
+      "label": "Hell",
+      "default": "#F6EEDC",
+      "info": "Text auf dunklem Grund, Türfarbe Creme und Hintergrund der Detail-Karte. Der gedämpfte Text wird daraus gemischt."
+    },
+    {
+      "type": "color",
+      "id": "color_accent",
+      "label": "Akzent",
+      "default": "#B8312F",
+      "info": "Heutige Tür, Akzent-Türen und Label in der Karte."
+    },
+    {
+      "type": "color",
+      "id": "color_door_2",
+      "label": "Türfarbe 2",
+      "default": "#A9C2AE"
+    },
+    {
+      "type": "color",
+      "id": "color_door_3",
+      "label": "Türfarbe 3",
+      "default": "#E7C9A1",
+      "info": "Auch Grundton der gestrichelten Ränder."
+    },
+    {
+      "type": "color",
+      "id": "color_highlight",
+      "label": "Hervorhebung",
+      "default": "#E3B34C",
+      "info": "Goldrand und Leuchten der heutigen Tür, Rand des Auslösers, Fokusrahmen."
+    },
+    {
+      "type": "color",
+      "id": "color_button",
+      "label": "Button",
+      "default": "#B8312F",
+      "info": "Hauptbutton in der Karte und Auslöser."
+    },
+    {
+      "type": "paragraph",
+      "content": "Text und Fläche brauchen mindestens 4,5:1 Kontrast. Die Textfarbe auf Akzent, Button und den Türfarben 2 und 3 wählt die Section selbst (Hintergrund oder Hell, je nachdem was mehr Kontrast hat). Hintergrund und Hell müssen untereinander mindestens 4,5:1 erreichen."
+    },
+    {
+      "type": "range",
+      "id": "radius_doors",
+      "label": "Eckenradius Türen",
+      "min": 0,
+      "max": 20,
+      "step": 1,
+      "unit": "px",
+      "default": 10
+    },
+    {
+      "type": "range",
+      "id": "radius_buttons",
+      "label": "Eckenradius Buttons",
+      "min": 0,
+      "max": 30,
+      "step": 1,
+      "unit": "px",
+      "default": 30,
+      "info": "30 = rund (Pille)."
+    },
+    {
+      "type": "checkbox",
+      "id": "show_patterns",
+      "label": "Muster auf Türen",
+      "default": true
+    },
+    {
+      "type": "checkbox",
+      "id": "show_deco",
+      "label": "Deko: Schneegestöber und Schneeflocken",
+      "default": true
+    },
+    {
+      "type": "header",
+      "content": "Vorschau und Test"
+    },
+    {
+      "type": "checkbox",
+      "id": "preview_all_open",
+      "label": "Vorschau: alle Türen offen",
+      "default": false,
+      "info": "Wirkt im Theme-Editor und in der Vorschau unveröffentlichter Themes, nie im Live-Theme. Zeigt alle Inhalte samt Rabattcodes."
+    },
+    {
+      "type": "text",
+      "id": "preview_date",
+      "label": "Vorschau-Datum",
+      "placeholder": "08.12.2026",
+      "info": "Format TT.MM.JJJJ. Nur im Theme-Editor wirksam, im Shop gilt immer das echte Datum. Leer = heutiges Datum."
+    }
+  ],
+  "blocks": [
+    {
+      "type": "texts",
+      "name": "Texte (Popup)",
+      "limit": 1,
+      "settings": [
+        {
+          "type": "paragraph",
+          "content": "Ein geleertes Feld zeigt wieder den Standardtext."
+        },
+        {
+          "type": "header",
+          "content": "Türen"
+        },
+        {
+          "type": "text",
+          "id": "text_door",
+          "label": "Wort für „Tür“",
+          "default": "Tür"
+        },
+        {
+          "type": "text",
+          "id": "text_today_open",
+          "label": "Heutige Tür (sichtbar)",
+          "default": "Heute öffnen"
+        },
+        {
+          "type": "text",
+          "id": "text_next",
+          "label": "Nächste Tür (unter dem Titel)",
+          "default": "Tür [nr] öffnet morgen um 0:00 Uhr.",
+          "info": "[nr] wird ersetzt."
+        },
+        {
+          "type": "text",
+          "id": "text_locked",
+          "label": "Gesperrte Tür (Karte)",
+          "default": "Tür [nr] öffnet am [datum]",
+          "info": "[nr] und [datum] werden ersetzt. Das Datum endet mit Punkt (12.12.)."
+        },
+        {
+          "type": "text",
+          "id": "text_rules_hint",
+          "label": "Hinweis unter den Türen",
+          "default": "Rabatte gelten nur am jeweiligen Tag."
+        },
+        {
+          "type": "text",
+          "id": "text_terms",
+          "label": "Linktext Teilnahmebedingungen",
+          "default": "Teilnahmebedingungen"
+        },
+        {
+          "type": "header",
+          "content": "Countdown"
+        },
+        {
+          "type": "text",
+          "id": "text_countdown_days",
+          "label": "Tage",
+          "default": "Tage"
+        },
+        {
+          "type": "text",
+          "id": "text_countdown_hours",
+          "label": "Stunden",
+          "default": "Std."
+        },
+        {
+          "type": "text",
+          "id": "text_countdown_minutes",
+          "label": "Minuten",
+          "default": "Min."
+        },
+        {
+          "type": "text",
+          "id": "text_countdown_suffix",
+          "label": "Text nach dem Countdown",
+          "default": "bis Heiligabend"
+        },
+        {
+          "type": "text",
+          "id": "text_countdown_done",
+          "label": "Text ab Heiligabend",
+          "default": "Frohe Weihnachten"
+        },
+        {
+          "type": "header",
+          "content": "Tür-Ansicht"
+        },
+        {
+          "type": "text",
+          "id": "text_back",
+          "label": "Zurück zu allen Türen",
+          "default": "Alle Türen"
+        },
+        {
+          "type": "text",
+          "id": "text_discount_hint",
+          "label": "Hinweis Rabatt",
+          "default": "Der Rabatt wird beim Klick automatisch im Warenkorb angewendet. Gültig am [datum] bis 23:59 Uhr.",
+          "info": "[datum] wird ersetzt."
+        },
+        {
+          "type": "text",
+          "id": "text_code",
+          "label": "Beschriftung Code-Feld",
+          "default": "Code:"
+        },
+        {
+          "type": "text",
+          "id": "text_copy",
+          "label": "Kopieren",
+          "default": "Kopieren"
+        },
+        {
+          "type": "text",
+          "id": "text_copied",
+          "label": "Kopiert",
+          "default": "Kopiert"
+        },
+        {
+          "type": "text",
+          "id": "text_no_purchase",
+          "label": "Hinweis Gewinnspiel",
+          "default": "Teilnahme ohne Kauf."
+        },
+        {
+          "type": "header",
+          "content": "Screenreader"
+        },
+        {
+          "type": "text",
+          "id": "text_today",
+          "label": "Zustand heute",
+          "default": "Heute"
+        },
+        {
+          "type": "text",
+          "id": "text_state_open",
+          "label": "Zustand offen",
+          "default": "geöffnet"
+        },
+        {
+          "type": "text",
+          "id": "text_state_locked",
+          "label": "Zustand gesperrt",
+          "default": "gesperrt, öffnet am [datum]",
+          "info": "[datum] wird ersetzt."
+        },
+        {
+          "type": "text",
+          "id": "text_close",
+          "label": "Schließen",
+          "default": "Adventskalender schließen"
+        }
+      ]
+    },
+    {
+      "type": "door",
+      "name": "Tür",
+      "limit": 24,
+      "settings": [
+        {
+          "type": "range",
+          "id": "day",
+          "label": "Tag",
+          "min": 1,
+          "max": 24,
+          "step": 1,
+          "default": 1,
+          "info": "Jeden Tag nur einmal vergeben. Bei doppelten Tagen gilt der obere Block."
+        },
+        {
+          "type": "text",
+          "id": "short_info",
+          "label": "Kurzinfo",
+          "info": "Max. ca. 10 Zeichen, steht auf der geöffneten Tür, z. B. „−20 %“."
+        },
+        {
+          "type": "text",
+          "id": "type",
+          "label": "Typ",
+          "placeholder": "Rabatt, Tipp, Gewinnspiel",
+          "info": "Steht in der Tür-Ansicht in der Zeile „Datum · Typ“."
+        },
+        {
+          "type": "select",
+          "id": "motif",
+          "label": "Motiv",
+          "default": "auto",
+          "info": "Automatisch = reihum nach Türnummer.",
+          "options": [
+            { "value": "auto", "label": "Automatisch" },
+            { "value": "star", "label": "Stern" },
+            { "value": "snow", "label": "Schneeflocke" },
+            { "value": "bow", "label": "Schleife" },
+            { "value": "sock", "label": "Socke" },
+            { "value": "tree", "label": "Baum" },
+            { "value": "gift", "label": "Geschenk" },
+            { "value": "bell", "label": "Glocke" },
+            { "value": "mitten", "label": "Fäustling" },
+            { "value": "ball", "label": "Kugel" },
+            { "value": "candle", "label": "Kerze" },
+            { "value": "heart", "label": "Herz" },
+            { "value": "moon", "label": "Mond" }
+          ]
+        },
+        {
+          "type": "checkbox",
+          "id": "contest",
+          "label": "Gewinnspiel",
+          "default": false,
+          "info": "Zeigt „Teilnahme ohne Kauf.“ und den Link zu den Teilnahmebedingungen."
+        },
+        {
+          "type": "image_picker",
+          "id": "image",
+          "label": "Bild"
+        },
+        {
+          "type": "text",
+          "id": "image_alt",
+          "label": "Alt-Text",
+          "info": "Leer = Alt-Text des Bildes, sonst der Titel."
+        },
+        {
+          "type": "text",
+          "id": "title",
+          "label": "Titel"
+        },
+        {
+          "type": "richtext",
+          "id": "text",
+          "label": "Text"
+        },
+        {
+          "type": "text",
+          "id": "code",
+          "label": "Rabattcode",
+          "info": "Den Rabatt im Shopify-Admin auf genau diesen Tag begrenzen. Der Code steht ab dem Vortag im Seitenquelltext."
+        },
+        {
+          "type": "text",
+          "id": "button_text",
+          "label": "Button-Text",
+          "default": "Zum Angebot"
+        },
+        {
+          "type": "url",
+          "id": "link",
+          "label": "Ziel-Link",
+          "info": "Interner Link. Mit Rabattcode führt der Button über /discount/CODE dorthin, leer = Warenkorb."
+        }
+      ]
+    }
+  ],
+  "presets": [
+    {
+      "name": "WD · Adventskalender",
+      "blocks": [
+        { "type": "texts" },
+        { "type": "door", "settings": { "day": 1, "short_info": "−10 %", "type": "Rabatt", "title": "10 % auf alles" } },
+        { "type": "door", "settings": { "day": 2, "short_info": "Tipp", "type": "Tipp", "title": "Geschenkideen unter 30 €" } },
+        { "type": "door", "settings": { "day": 3, "short_info": "Versand", "type": "Rabatt", "title": "Gratis Versand" } },
+        { "type": "door", "settings": { "day": 4, "short_info": "−15 %", "type": "Rabatt", "title": "15 % auf Bestseller" } },
+        { "type": "door", "settings": { "day": 5, "short_info": "Tipp", "type": "Tipp", "title": "Unser Pflegeguide" } },
+        { "type": "door", "settings": { "day": 6, "short_info": "Nikolaus", "type": "Gewinnspiel", "contest": true, "title": "Nikolaus-Gewinnspiel" } },
+        { "type": "door", "settings": { "day": 7, "short_info": "−10 %", "type": "Rabatt", "title": "10 % auf Neuheiten" } },
+        { "type": "door", "settings": { "day": 8, "short_info": "Geschenk", "type": "Zugabe", "title": "Geschenk ab 50 €" } },
+        { "type": "door", "settings": { "day": 9, "short_info": "Tipp", "type": "Tipp", "title": "Verpackungsideen" } },
+        { "type": "door", "settings": { "day": 10, "short_info": "−20 %", "type": "Rabatt", "title": "20 % auf Sets" } },
+        { "type": "door", "settings": { "day": 11, "short_info": "Versand", "type": "Rabatt", "title": "Gratis Versand" } },
+        { "type": "door", "settings": { "day": 12, "short_info": "Gewinn", "type": "Gewinnspiel", "contest": true, "title": "Gewinnspiel zur Halbzeit" } },
+        { "type": "door", "settings": { "day": 13, "short_info": "−10 %", "type": "Rabatt", "title": "10 % auf alles" } },
+        { "type": "door", "settings": { "day": 14, "short_info": "Tipp", "type": "Tipp", "title": "Last-Minute-Ideen" } },
+        { "type": "door", "settings": { "day": 15, "short_info": "−15 %", "type": "Rabatt", "title": "15 % auf Zubehör" } },
+        { "type": "door", "settings": { "day": 16, "short_info": "Geschenk", "type": "Zugabe", "title": "Probe gratis dazu" } },
+        { "type": "door", "settings": { "day": 17, "short_info": "Versand", "type": "Rabatt", "title": "Gratis Express-Versand" } },
+        { "type": "door", "settings": { "day": 18, "short_info": "−20 %", "type": "Rabatt", "title": "20 % auf Lieblinge" } },
+        { "type": "door", "settings": { "day": 19, "short_info": "Tipp", "type": "Tipp", "title": "Gutschein verschenken" } },
+        { "type": "door", "settings": { "day": 20, "short_info": "−10 %", "type": "Rabatt", "title": "10 % auf alles" } },
+        { "type": "door", "settings": { "day": 21, "short_info": "Gewinn", "type": "Gewinnspiel", "contest": true, "title": "Wintergewinnspiel" } },
+        { "type": "door", "settings": { "day": 22, "short_info": "Geschenk", "type": "Zugabe", "title": "Geschenkverpackung gratis" } },
+        { "type": "door", "settings": { "day": 23, "short_info": "−25 %", "type": "Rabatt", "title": "25 % zum Endspurt" } },
+        { "type": "door", "settings": { "day": 24, "short_info": "Frohes Fest", "type": "Gewinnspiel", "contest": true, "title": "Großes Weihnachtsgewinnspiel" } }
+      ]
+    }
+  ]
+}
+{% endschema %}
